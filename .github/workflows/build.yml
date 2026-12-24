@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,7 +29,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ys05086/rvc-voice-studio-mobile
-          ref: main
+          # commit yang sudah diperiksa, agar build tidak berubah sendiri
+          ref: 1fd3bf56a8ec1923184d49d3e5910702ed641a78
           path: upstream
 
       - name: Set up JDK 17
@@ -39,6 +41,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # default 'tools platform-tools' gagal: paket 'tools' sudah tidak ada
+          packages: 'platform-tools'
 
       - name: Install Android SDK and NDK packages
         run: |
@@ -46,7 +51,8 @@ jobs:
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
-            "ndk;28.0.13004108"
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
 
       - name: Verify upstream Android project
         run: |
