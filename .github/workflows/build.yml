@@ -68,6 +68,8 @@ jobs:
               ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java).putExtra("virtual_mic", true))', 'LiveService.start(this, Intent(this, LiveService::class.java).putExtra("virtual_mic", true))'),
               ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicActivity.kt', 'stopService(Intent(this, LiveService::class.java))', 'LiveService.stop(this)'),
               ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicController.kt', 'app.stopService(Intent(app, LiveService::class.java))', 'LiveService.stop(app)'),
+              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'live=Rvc.LiveShape(block,params.tail,settings.formant,params.window(null)))\n', 'live=Rvc.LiveShape(block,params.tail,settings.formant,params.window(null)),\n                    allowFallback = true)  // bagian yang gagal di NPU pindah ke CPU, seperti di tab Live\n'),
+              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'val threads = intent.getIntExtra("threads",1)', 'val threads = intent.getIntExtra("threads",4)'),
           ]:
               p = pathlib.Path(path)
               s = p.read_text(encoding="utf-8")
