@@ -20,6 +20,22 @@ jobs:
           repository: ys05086/rvc-voice-studio-mobile
           ref: 1fd3bf56a8ec1923184d49d3e5910702ed641a78
 
+      - name: Tambah dukungan 40 kHz ke converter
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          for path, old, new in [
+              ('converter/model_format.py', 'SUPPORTED_RATES = (32000, 48000)', 'SUPPORTED_RATES = (32000, 40000, 48000)'),
+              ('converter/model_format.py', '{"32k": 32000, "48k": 48000}.get(value, value)', '{"32k": 32000, "40k": 40000, "48k": 48000}.get(value, value)'),
+              ('converter/model_format.py', '5 if rate == 32000 else 2', '{32000: 5, 40000: 7}.get(rate, 2)'),
+          ]:
+              p = pathlib.Path(path)
+              s = p.read_text(encoding="utf-8")
+              assert s.count(old) == 1, f"patch 40 kHz tidak cocok: {path}: {old}"
+              p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -27,60 +43,21 @@ jobs:
       - name: Install dependencies
         run: pip install -r converter/requirements.txt
 
-      - name: Cek sample rate dan convert model yang cocok
+      - name: Ambil model dari Release voice
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download voice -R "$GITHUB_REPOSITORY" -p '*.pth' -D model
+
+      - name: Convert ke format HP
         shell: bash
         run: |
-          set -uo pipefail
-          mkdir -p out
-          ok=0
-          {
-            echo "| Model | Sample rate | Hasil |"
-            echo "|---|---|---|"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          # Sebagian zip memakai backslash, yang membuat unzip keluar dengan kode error.
-          extract='
-          import os, shutil, sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as z:
-              for i in z.infolist():
-                  name = i.filename.replace("\\", "/").rsplit("/", 1)[-1]
-                  if name.lower().endswith(".pth"):
-                      with z.open(i) as src, open(os.path.join(sys.argv[2], name), "wb") as dst:
-                          shutil.copyfileobj(src, dst)
-          '
-
-          for m in nonbiri runrun yofukashi sasayaki hakihaki; do
-            url="https://amitaro.net/download/others/rvc_amitaro_${m}_1.0.zip"
-            mkdir -p "model/$m"
-            if ! curl -fL --retry 3 -o "$m.zip" "$url" || ! python -c "$extract" "$m.zip" "model/$m"; then
-              echo "| $m | - | gagal diunduh/diekstrak |" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            fi
-            rm -f "$m.zip"
-
-            for pth in model/"$m"/*.pth; do
-              sr=$(python -c 'import sys, torch; print(torch.load(sys.argv[1], map_location="cpu", weights_only=True)["config"][-1])' "$pth") || sr=unknown
-              echo "$m: $(basename "$pth") -> $sr Hz"
-              if [[ "$sr" != 32000 && "$sr" != 48000 ]]; then
-                echo "| $m | $sr | dilewati (tidak didukung) |" >> "$GITHUB_STEP_SUMMARY"
-              elif python converter/rvc2phone.py "$pth" --name "amitaro_$m" --out out --no-npu; then
-                echo "| $m | $sr | berhasil |" >> "$GITHUB_STEP_SUMMARY"
-                ok=$((ok+1))
-              else
-                echo "| $m | $sr | converter error |" >> "$GITHUB_STEP_SUMMARY"
-              fi
-            done
-            rm -rf "model/$m"
+          for pth in model/*.pth; do
+            python converter/rvc2phone.py "$pth" --out out --no-npu
           done
-
-          if [[ $ok -eq 0 ]]; then
-            echo "::error::Tidak ada model yang berhasil dikonversi. Lihat tabel di Summary."
-            exit 1
-          fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: model-amitaro
+          name: model-suara
           path: out/*.zip
           if-no-files-found: error
           retention-days: 1
