@@ -2,9 +2,6 @@ name: Convert Voice Model
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/convert.yml'
 
 permissions:
   contents: read
@@ -27,17 +24,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r converter/requirements.txt
 
-      - name: Download model (situs resmi Amitaro)
-        run: |
-          curl -fL --retry 3 -o model.zip https://amitaro.net/download/others/rvc_amitaro_nonbiri_1.0.zip
-          unzip -j -o model.zip '*.pth' -d model
+      - name: Ambil model dari Release 'voice'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download voice -R "$GITHUB_REPOSITORY" -p '*.pth' -D model
 
       - name: Convert to phone format
-        run: python converter/rvc2phone.py model/*.pth --name amitaro_nonbiri --out out --no-npu
+        run: python converter/rvc2phone.py model/*.pth --name amitaro_runrun --out out --no-npu
 
       - uses: actions/upload-artifact@v4
         with:
           name: model-amitaro
-          path: out/amitaro_nonbiri.zip
+          path: out/amitaro_runrun.zip
           if-no-files-found: error
           retention-days: 1
