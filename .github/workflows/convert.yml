@@ -52,7 +52,9 @@ jobs:
         shell: bash
         run: |
           for pth in model/*.pth; do
-            python converter/rvc2phone.py "$pth" --out out --no-npu
+            # converter hanya menerima huruf, angka, _ dan - (maks. 80 karakter)
+            name=$(basename "$pth" .pth | sed 's/[^A-Za-z0-9_-]/_/g' | cut -c1-80)
+            python converter/rvc2phone.py "$pth" --name "$name" --out out --no-npu
           done
 
       - uses: actions/upload-artifact@v4
