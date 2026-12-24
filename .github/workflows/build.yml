@@ -1,67 +1,73 @@
-name: Build Nnev APK
+name: Build VTuber Voice AI
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'VTuberVoiceAI-Deploy.zip'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Extract uploaded project ZIP
+        run: |
+          test -f VTuberVoiceAI-Deploy.zip
+          mkdir -p deploy_bundle
+          unzip -q VTuberVoiceAI-Deploy.zip -d deploy_bundle
+          find deploy_bundle -maxdepth 3 -type f -print
+
+      - name: Checkout Android RVC engine
+        uses: actions/checkout@v4
+        with:
+          repository: ys05086/rvc-voice-studio-mobile
+          ref: main
+          path: upstream
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - uses: android-actions/setup-android@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
-      - name: Cari project
+      - name: Install Android SDK and NDK packages
         run: |
-          FOUND=$(find . -name settings.gradle.kts -not -path './.git/*' | head -n1)
-          if [ -z "$FOUND" ]; then
-            for z in *.zip; do
-              if [ -f "$z" ]; then unzip -oq "$z" -d _src; fi
-            done
-            FOUND=$(find . -name settings.gradle.kts -not -path './.git/*' | head -n1)
-          fi
-          if [ -z "$FOUND" ]; then
-            echo "settings.gradle.kts tidak ditemukan. Isi repo:"
-            ls -la
-            exit 1
-          fi
-          echo "PROJECT_DIR=$(dirname "$FOUND")" >> "$GITHUB_ENV"
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;28.0.13004108"
 
-      - name: Build APK
+      - name: Verify upstream Android project
         run: |
-          set -o pipefail
-          cd "$PROJECT_DIR"
-          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          test -f upstream/android/gradlew
+          test -d upstream/android/app
+          chmod +x upstream/android/gradlew
 
-      - name: Ringkasan error
-        if: failure()
-        run: |
-          if [ -f build.log ]; then
-            grep -nE "^e: |What went wrong|error:" -A3 build.log | head -80 || true
-          else
-            echo "build.log tidak ada"
-          fi
+      - name: Run unit tests
+        working-directory: upstream/android
+        run: ./gradlew testDebugUnitTest
 
-      - name: Unggah log
-        if: always()
+      - name: Build release APK
+        working-directory: upstream/android
+        run: ./gradlew assembleRelease
+
+      - name: Upload APK and test reports
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: build.log
-          if-no-files-found: ignore
-
-      - name: Unggah APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Nnev-debug-apk
-          path: "**/build/outputs/apk/debug/*.apk"
+          name: VTuberVoiceAI-release
+          path: |
+            upstream/android/app/build/outputs/apk/**/*.apk
+            upstream/android/app/build/reports/tests/**
+          if-no-files-found: error
+          retention-days: 14
