@@ -51,6 +51,37 @@ jobs:
               p.write_text(s.replace(old, new), encoding="utf-8")
           PY
 
+      - name: Perbaiki crash LiveService
+        working-directory: upstream
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          for path, old, new in [
+              ('android/app/src/main/java/com/voicestudio/phone/LiveService.kt', '        updateNotification(true)\n', '        updateNotification(true)\n        // stop() dipanggil sebelum service sempat foreground: baru berhenti sekarang\n        if (started()) {\n            stopSelf()\n            return START_NOT_STICKY\n        }\n'),
+              ('android/app/src/main/java/com/voicestudio/phone/LiveService.kt', '        const val STOP = "com.voicestudio.phone.STOP_LIVE"\n', '        const val STOP = "com.voicestudio.phone.STOP_LIVE"\n        private var starting = false\n        private var stopRequested = false\n\n        @Synchronized fun start(context: android.content.Context,\n                                intent: Intent = Intent(context, LiveService::class.java)) {\n            stopRequested = false\n            starting = true\n            try { context.startForegroundService(intent) } catch (e: Exception) { starting = false; throw e }\n        }\n\n        // stopService sebelum startForeground membuat Android mematikan paksa aplikasinya\n        @Synchronized fun stop(context: android.content.Context) {\n            if (starting) stopRequested = true\n            else context.stopService(Intent(context, LiveService::class.java))\n        }\n\n        @Synchronized private fun started(): Boolean {\n            starting = false\n            return stopRequested.also { stopRequested = false }\n        }\n'),
+              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java))', 'LiveService.start(this)'),
+              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'stopService(Intent(this, LiveService::class.java))\n', 'LiveService.stop(this)\n'),
+              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'context.stopService(Intent(context,LiveService::class.java))', 'LiveService.stop(context)'),
+              ('android/app/src/main/java/com/voicestudio/phone/MainActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java))', 'LiveService.start(this)'),
+              ('android/app/src/main/java/com/voicestudio/phone/LiveEngine.kt', 'context.stopService(android.content.Intent(context, LiveService::class.java))', 'LiveService.stop(context)'),
+              ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java).putExtra("virtual_mic", true))', 'LiveService.start(this, Intent(this, LiveService::class.java).putExtra("virtual_mic", true))'),
+              ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicActivity.kt', 'stopService(Intent(this, LiveService::class.java))', 'LiveService.stop(this)'),
+              ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicController.kt', 'app.stopService(Intent(app, LiveService::class.java))', 'LiveService.stop(app)'),
+          ]:
+              p = pathlib.Path(path)
+              s = p.read_text(encoding="utf-8")
+              assert s.count(old) == 1, f"patch crash tidak cocok: {path}: {old}"
+              p.write_text(s.replace(old, new), encoding="utf-8")
+          PY
+
+      # kunci tanda tangan yang sama antar build, supaya APK berikutnya bisa dipasang menimpa
+      - name: Simpan kunci debug
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: vs-debug-keystore-v1
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
