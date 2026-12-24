@@ -40,6 +40,7 @@ jobs:
 
           for m in nonbiri runrun yofukashi sasayaki hakihaki; do
             url="https://amitaro.net/download/others/rvc_amitaro_${m}_1.0.zip"
+            mkdir -p "model/$m"
             if ! curl -fL --retry 3 -o "$m.zip" "$url" || ! unzip -j -o -q "$m.zip" '*.pth' -d "model/$m"; then
               echo "| $m | - | gagal diunduh |" >> "$GITHUB_STEP_SUMMARY"
               continue
