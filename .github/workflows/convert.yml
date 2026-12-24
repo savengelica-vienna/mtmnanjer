@@ -2,6 +2,9 @@ name: Convert Voice Model
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/convert.yml'
 
 permissions:
   contents: read
@@ -24,17 +27,48 @@ jobs:
       - name: Install dependencies
         run: pip install -r converter/requirements.txt
 
-      - name: Ambil model dari Release 'voice'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download voice -R "$GITHUB_REPOSITORY" -p '*.pth' -D model
+      - name: Cek sample rate dan convert model yang cocok
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          ok=0
+          {
+            echo "| Model | Sample rate | Hasil |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Convert to phone format
-        run: python converter/rvc2phone.py model/*.pth --name amitaro_runrun --out out --no-npu
+          for m in nonbiri runrun yofukashi sasayaki hakihaki; do
+            url="https://amitaro.net/download/others/rvc_amitaro_${m}_1.0.zip"
+            if ! curl -fL --retry 3 -o "$m.zip" "$url" || ! unzip -j -o -q "$m.zip" '*.pth' -d "model/$m"; then
+              echo "| $m | - | gagal diunduh |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            rm -f "$m.zip"
+
+            for pth in model/"$m"/*.pth; do
+              sr=$(python -c 'import sys, torch; print(torch.load(sys.argv[1], map_location="cpu", weights_only=True)["config"][-1])' "$pth") || sr=unknown
+              echo "$m: $(basename "$pth") -> $sr Hz"
+              if [[ "$sr" != 32000 && "$sr" != 48000 ]]; then
+                echo "| $m | $sr | dilewati (tidak didukung) |" >> "$GITHUB_STEP_SUMMARY"
+              elif python converter/rvc2phone.py "$pth" --name "amitaro_$m" --out out --no-npu; then
+                echo "| $m | $sr | berhasil |" >> "$GITHUB_STEP_SUMMARY"
+                ok=$((ok+1))
+              else
+                echo "| $m | $sr | converter error |" >> "$GITHUB_STEP_SUMMARY"
+              fi
+            done
+            rm -rf "model/$m"
+          done
+
+          if [[ $ok -eq 0 ]]; then
+            echo "::error::Tidak ada model yang berhasil dikonversi. Lihat tabel di Summary."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: model-amitaro
-          path: out/amitaro_runrun.zip
+          path: out/*.zip
           if-no-files-found: error
           retention-days: 1
