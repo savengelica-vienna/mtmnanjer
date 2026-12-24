@@ -1,0 +1,43 @@
+name: Convert Voice Model
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/convert.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout converter
+        uses: actions/checkout@v4
+        with:
+          repository: ys05086/rvc-voice-studio-mobile
+          ref: 1fd3bf56a8ec1923184d49d3e5910702ed641a78
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r converter/requirements.txt
+
+      - name: Download model (situs resmi Amitaro)
+        run: |
+          curl -fL --retry 3 -o model.zip https://amitaro.net/download/others/rvc_amitaro_nonbiri_1.0.zip
+          unzip -j -o model.zip '*.pth' -d model
+
+      - name: Convert to phone format
+        run: python converter/rvc2phone.py model/*.pth --name amitaro_nonbiri --out out --no-npu
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-amitaro
+          path: out/amitaro_nonbiri.zip
+          if-no-files-found: error
+          retention-days: 1
