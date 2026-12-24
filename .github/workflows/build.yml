@@ -1,129 +1,37 @@
 name: Build VTuber Voice AI
-
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'VTuberVoiceAI-Deploy.zip'
-      - '.github/workflows/build.yml'
-
-permissions:
-  contents: read
-
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Extract uploaded project ZIP
+      - uses: actions/checkout@v4
+      - name: Ekstrak zip proyek
         run: |
-          test -f VTuberVoiceAI-Deploy.zip
-          mkdir -p deploy_bundle
-          unzip -q VTuberVoiceAI-Deploy.zip -d deploy_bundle
-          find deploy_bundle -maxdepth 3 -type f -print
-
-      - name: Checkout Android RVC engine
-        uses: actions/checkout@v4
+          ls -la
+          ZIP=$(ls VTuberVoiceAI-PerKalimat*.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "::error::Upload VTuberVoiceAI-PerKalimat.zip ke halaman utama repo"
+            exit 1
+          fi
+          unzip -oq "$ZIP" -d bundle
+      - uses: actions/checkout@v4
         with:
           repository: ys05086/rvc-voice-studio-mobile
           ref: 1fd3bf56a8ec1923184d49d3e5910702ed641a78
           path: upstream
-
-      - name: Tambah dukungan 40 kHz ke aplikasi
-        working-directory: upstream
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import pathlib
-          for path, old, new in [
-              ('converter/model_format.py', 'SUPPORTED_RATES = (32000, 48000)', 'SUPPORTED_RATES = (32000, 40000, 48000)'),
-              ('converter/model_format.py', '{"32k": 32000, "48k": 48000}.get(value, value)', '{"32k": 32000, "40k": 40000, "48k": 48000}.get(value, value)'),
-              ('converter/model_format.py', '5 if rate == 32000 else 2', '{32000: 5, 40000: 7}.get(rate, 2)'),
-              ('android/app/src/main/java/com/voicestudio/phone/ModelSpec.kt', 'sampleRate == 32000 || sampleRate == 48000', 'sampleRate == 32000 || sampleRate == 40000 || sampleRate == 48000'),
-              ('android/app/src/test/java/com/voicestudio/phone/ModelSpecTest.kt', 'ModelSpec(40000) }', 'ModelSpec(44100) }'),
-              ('android/app/src/test/java/com/voicestudio/phone/ModelSpecTest.kt', 'listOf(32000, 48000)) for', 'listOf(32000, 40000, 48000)) for'),
-          ]:
-              p = pathlib.Path(path)
-              s = p.read_text(encoding="utf-8")
-              assert s.count(old) == 1, f"patch 40 kHz tidak cocok: {path}: {old}"
-              p.write_text(s.replace(old, new), encoding="utf-8")
-          PY
-
-      - name: Perbaiki crash LiveService
-        working-directory: upstream
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import pathlib
-          for path, old, new in [
-              ('android/app/src/main/java/com/voicestudio/phone/LiveService.kt', '        updateNotification(true)\n', '        updateNotification(true)\n        // stop() dipanggil sebelum service sempat foreground: baru berhenti sekarang\n        if (started()) {\n            stopSelf()\n            return START_NOT_STICKY\n        }\n'),
-              ('android/app/src/main/java/com/voicestudio/phone/LiveService.kt', '        const val STOP = "com.voicestudio.phone.STOP_LIVE"\n', '        const val STOP = "com.voicestudio.phone.STOP_LIVE"\n        private var starting = false\n        private var stopRequested = false\n\n        @Synchronized fun start(context: android.content.Context,\n                                intent: Intent = Intent(context, LiveService::class.java)) {\n            stopRequested = false\n            starting = true\n            try { context.startForegroundService(intent) } catch (e: Exception) { starting = false; throw e }\n        }\n\n        // stopService sebelum startForeground membuat Android mematikan paksa aplikasinya\n        @Synchronized fun stop(context: android.content.Context) {\n            if (starting) stopRequested = true\n            else context.stopService(Intent(context, LiveService::class.java))\n        }\n\n        @Synchronized private fun started(): Boolean {\n            starting = false\n            return stopRequested.also { stopRequested = false }\n        }\n'),
-              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java))', 'LiveService.start(this)'),
-              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'stopService(Intent(this, LiveService::class.java))\n', 'LiveService.stop(this)\n'),
-              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'context.stopService(Intent(context,LiveService::class.java))', 'LiveService.stop(context)'),
-              ('android/app/src/main/java/com/voicestudio/phone/MainActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java))', 'LiveService.start(this)'),
-              ('android/app/src/main/java/com/voicestudio/phone/LiveEngine.kt', 'context.stopService(android.content.Intent(context, LiveService::class.java))', 'LiveService.stop(context)'),
-              ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicActivity.kt', 'startForegroundService(Intent(this, LiveService::class.java).putExtra("virtual_mic", true))', 'LiveService.start(this, Intent(this, LiveService::class.java).putExtra("virtual_mic", true))'),
-              ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicActivity.kt', 'stopService(Intent(this, LiveService::class.java))', 'LiveService.stop(this)'),
-              ('android/app/src/main/java/com/voicestudio/phone/ShizukuMicController.kt', 'app.stopService(Intent(app, LiveService::class.java))', 'LiveService.stop(app)'),
-              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'live=Rvc.LiveShape(block,params.tail,settings.formant,params.window(null)))\n', 'live=Rvc.LiveShape(block,params.tail,settings.formant,params.window(null)),\n                    allowFallback = true)  // bagian yang gagal di NPU pindah ke CPU, seperti di tab Live\n'),
-              ('android/app/src/main/java/com/voicestudio/phone/VirtualMicActivity.kt', 'val threads = intent.getIntExtra("threads",1)', 'val threads = intent.getIntExtra("threads",4)'),
-          ]:
-              p = pathlib.Path(path)
-              s = p.read_text(encoding="utf-8")
-              assert s.count(old) == 1, f"patch crash tidak cocok: {path}: {old}"
-              p.write_text(s.replace(old, new), encoding="utf-8")
-          PY
-
-      # kunci tanda tangan yang sama antar build, supaya APK berikutnya bisa dipasang menimpa
-      - name: Simpan kunci debug
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: vs-debug-keystore-v1
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Terapkan mode per kalimat
+        run: git -C upstream apply ../bundle/phrase-mode.patch
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # default-nya ikut memasang paket "tools" yang sudah tidak tersedia
-          packages: 'platform-tools'
-
-      - name: Install Android SDK and NDK packages
-        run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;28.2.13676358"
-
-      - name: Verify upstream Android project
-        run: |
-          test -f upstream/android/gradlew
-          test -d upstream/android/app
-          chmod +x upstream/android/gradlew
-
-      - name: Run unit tests
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build
         working-directory: upstream/android
-        run: ./gradlew testDebugUnitTest
-
-      - name: Build release APK
-        working-directory: upstream/android
-        run: ./gradlew assembleRelease
-
-      - name: Upload APK and test reports
-        uses: actions/upload-artifact@v4
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+      - uses: actions/upload-artifact@v4
         with:
-          name: VTuberVoiceAI-release
-          path: |
-            upstream/android/app/build/outputs/apk/**/*.apk
-            upstream/android/app/build/reports/tests/**
-          if-no-files-found: error
-          retention-days: 14
+          name: VTuberVoiceAI-release-apk
+          path: upstream/android/app/build/outputs/apk/release/*.apk
