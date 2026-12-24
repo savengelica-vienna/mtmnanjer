@@ -38,11 +38,22 @@ jobs:
             echo "|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # Sebagian zip memakai backslash, yang membuat unzip keluar dengan kode error.
+          extract='
+          import os, shutil, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for i in z.infolist():
+                  name = i.filename.replace("\\", "/").rsplit("/", 1)[-1]
+                  if name.lower().endswith(".pth"):
+                      with z.open(i) as src, open(os.path.join(sys.argv[2], name), "wb") as dst:
+                          shutil.copyfileobj(src, dst)
+          '
+
           for m in nonbiri runrun yofukashi sasayaki hakihaki; do
             url="https://amitaro.net/download/others/rvc_amitaro_${m}_1.0.zip"
             mkdir -p "model/$m"
-            if ! curl -fL --retry 3 -o "$m.zip" "$url" || ! unzip -j -o -q "$m.zip" '*.pth' -d "model/$m"; then
-              echo "| $m | - | gagal diunduh |" >> "$GITHUB_STEP_SUMMARY"
+            if ! curl -fL --retry 3 -o "$m.zip" "$url" || ! python -c "$extract" "$m.zip" "model/$m"; then
+              echo "| $m | - | gagal diunduh/diekstrak |" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
             rm -f "$m.zip"
